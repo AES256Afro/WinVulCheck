@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""WinVulCheck: vulnerability, virus and malware check for one Windows PC.
+r"""WinVulCheck: vulnerability, virus and malware check for one Windows PC.
 
     python winvulnscan.py                 full check of this machine
     python winvulnscan.py --demo          sample run on bundled data, no network
     python winvulnscan.py --scan quick    also start a Microsoft Defender scan
 
-Reports go to the "reports" folder next to this file.
+Reports go to the "reports" folder next to this file (for the packaged exe:
+%LOCALAPPDATA%\WinVulCheck\reports).
 """
 import argparse
 import os
@@ -22,7 +23,7 @@ from wvs.matcher import Matcher
 from wvs.virus_scan import VirusScanner
 from wvs.winutil import c
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = winutil.app_home()
 PARTS = ('vulnerabilities', 'virus', 'malware', 'hardening')
 
 

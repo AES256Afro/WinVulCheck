@@ -21,9 +21,9 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from tkinter import font as tkfont
 
-from . import __version__, report, winutil
+from . import __version__, fix_matrix, report, winutil
 
-HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+HERE = winutil.app_home()
 REPORTS = os.path.join(HERE, 'reports')
 DATA = os.path.join(HERE, 'data')
 
@@ -134,6 +134,7 @@ class App:
         self.running = False
         self.paths = {}
         self.result = None
+        self.all_command = ''
         root.title('WinVulCheck %s' % __version__)
         root.geometry('1180x780')
         root.minsize(960, 620)
@@ -185,7 +186,7 @@ class App:
 
         bottom = ttk.Frame(self.root, padding=(16, 0, 16, 10))
         bottom.pack(fill='x')
-        self.progress = ttk.Progressbar(bottom, mode='indeterminate', length=220)
+        self.progress = ttk.Progressbar(bottom, mode='determinate', length=220)
         self.progress.pack(side='left')
         self.status = tk.StringVar()
         ttk.Label(bottom, textvariable=self.status, style='Dim.TLabel').pack(side='left', padx=10)
@@ -300,13 +301,17 @@ class App:
         self.open_script = ttk.Button(buttons, text='Read the fix script',
                                       command=lambda: open_in_notepad(self.paths.get('ps1')))
         self.open_script.pack(side='left', padx=8)
+        self.copy_all_summary = ttk.Button(buttons, text='Copy all updates as one command', state='disabled',
+                                           command=lambda: self.copy_all() if self.all_command else None)
+        self.copy_all_summary.pack(side='right')
         ttk.Button(buttons, text='Open reports folder',
                    command=lambda: (os.makedirs(REPORTS, exist_ok=True), open_path(REPORTS))).pack(side='left')
 
-    def _tree(self, parent, columns):
+    def _tree(self, parent, columns, height=10, expand=True):
         frame = ttk.Frame(parent)
-        frame.pack(fill='both', expand=True)
-        tree = ttk.Treeview(frame, columns=[c[0] for c in columns], show='headings', selectmode='browse')
+        frame.pack(fill='both' if expand else 'x', expand=expand)
+        tree = ttk.Treeview(frame, columns=[c[0] for c in columns], show='headings', selectmode='browse',
+                            height=height)
         for key, label, width, stretch in columns:
             tree.heading(key, text=label, anchor='w')
             tree.column(key, width=width, stretch=stretch, anchor='w')
@@ -321,18 +326,58 @@ class App:
     def _build_plan(self):
         tab = ttk.Frame(self.tabs, padding=12)
         self.tabs.add(tab, text='Fix plan')
-        ttk.Label(tab, text='One update usually closes many CVEs. Select a row to see how; '
-                            'double-click a row to copy its command.', style='Dim.TLabel').pack(anchor='w', pady=(0, 6))
+        ttk.Label(tab, text='One update usually closes many CVEs. Select a program to see how to update it.',
+                  style='Dim.TLabel').pack(anchor='w', pady=(0, 6))
         self.plan_tree = self._tree(tab, [('product', 'Program', 300, True), ('installed', 'Installed', 110, False),
                                           ('target', 'Update to', 140, False), ('cves', 'CVEs', 60, False),
-                                          ('worst', 'Worst', 80, False), ('kev', 'Exploited', 80, False)])
-        self.plan_detail = tk.Text(tab, height=6, wrap='word', relief='flat', padx=8, pady=6, font=FONT,
+                                          ('worst', 'Worst', 80, False), ('kev', 'Exploited', 80, False)],
+                                    height=7, expand=False)
+        self.plan_tree.tag_configure('group', font=('Segoe UI Semibold', 10), background='#eef1f5',
+                                     foreground='#1f2937')
+
+        detail = ttk.Frame(tab)
+        detail.pack(fill='x', pady=(6, 0))
+        self.plan_detail = tk.Text(detail, height=4, wrap='word', relief='flat', padx=8, pady=6, font=FONT,
                                    background='#f6f7f9', borderwidth=0)
-        self.plan_detail.pack(fill='x', pady=(8, 0))
+        self.plan_detail.pack(side='left', fill='x', expand=True)
         self.plan_detail.configure(state='disabled')
+        self.copy_one_button = ttk.Button(detail, text='Copy command', width=14, state='disabled',
+                                          command=self.copy_plan_command)
+        self.copy_one_button.pack(side='left', padx=(8, 0), anchor='n')
         self.plan_tree.bind('<<TreeviewSelect>>', self.plan_selected)
         self.plan_tree.bind('<Double-1>', self.copy_plan_command)
         self.plan_rows = {}
+
+        ttk.Label(tab, text='Commands', style='CardTitle.TLabel').pack(anchor='w', pady=(8, 2))
+        holder = ttk.Frame(tab)
+        holder.pack(fill='both', expand=True)
+        self.cmd_canvas = tk.Canvas(holder, highlightthickness=1, highlightbackground='#dfe3ea',
+                                    background='#ffffff', height=120)
+        scroll = ttk.Scrollbar(holder, command=self.cmd_canvas.yview)
+        self.cmd_canvas.configure(yscrollcommand=scroll.set)
+        self.cmd_canvas.pack(side='left', fill='both', expand=True)
+        scroll.pack(side='left', fill='y')
+        self.cmd_list = tk.Frame(self.cmd_canvas, background='#ffffff')
+        window = self.cmd_canvas.create_window((0, 0), window=self.cmd_list, anchor='nw')
+        self.cmd_list.bind('<Configure>', lambda e: self.cmd_canvas.configure(
+            scrollregion=self.cmd_canvas.bbox('all')))
+        self.cmd_canvas.bind('<Configure>', lambda e: self.cmd_canvas.itemconfigure(window, width=e.width))
+        self.cmd_canvas.bind('<MouseWheel>', self._wheel)
+        self.cmd_list.bind('<MouseWheel>', self._wheel)
+
+        combined = ttk.LabelFrame(tab, text='Update everything winget can, in one command', padding=(10, 6))
+        combined.pack(fill='x', pady=(8, 0))
+        row = ttk.Frame(combined)
+        row.pack(fill='x')
+        self.all_text = tk.Text(row, height=3, wrap='char', relief='flat', padx=6, pady=4,
+                                font=('Consolas', 9), background='#f6f7f9', borderwidth=0)
+        self.all_text.pack(side='left', fill='x', expand=True)
+        self.all_text.configure(state='disabled')
+        self.copy_all_button = ttk.Button(row, text='Copy all', width=12, command=self.copy_all)
+        self.copy_all_button.pack(side='left', padx=(8, 0), anchor='n')
+        self.all_note = tk.StringVar()
+        ttk.Label(combined, textvariable=self.all_note, style='Dim.TLabel', wraplength=760,
+                  justify='left').pack(anchor='w', pady=(4, 0))
 
     def _build_findings(self):
         tab = ttk.Frame(self.tabs, padding=12)
@@ -517,15 +562,34 @@ class App:
 
         self.plan_tree.delete(*self.plan_tree.get_children())
         self.plan_rows = {}
-        vuln = result.get('vulnerabilities') or {}
-        for p in vuln.get('plan') or []:
-            name = p['product'] + ('  (matched by name only)' if p.get('confidence') == 'name' else '')
-            iid = self.plan_tree.insert('', 'end', tags=(p['worst_severity'],), values=(
-                name, p['installed_version'], p['target_version'] or 'current release',
-                p['cve_count'], p['worst_severity'], p['kev_count'] or ''))
-            self.plan_rows[iid] = p
+        plan = (result.get('vulnerabilities') or {}).get('plan') or []
+        groups = fix_matrix.plan_groups(plan)
+        for title, entries in groups:
+            self.plan_tree.insert('', 'end', tags=('group',), values=('%s (%d)' % (title, len(entries)),))
+            for p in entries:
+                iid = self.plan_tree.insert('', 'end', tags=(p['worst_severity'],), values=(
+                    '    ' + p['product'], p['installed_version'], p['target_version'] or 'current release',
+                    p['cve_count'], p['worst_severity'], p['kev_count'] or ''))
+                self.plan_rows[iid] = p
         self._set_text(self.plan_detail, [('Select a program above.' if self.plan_rows
                                            else 'No known vulnerabilities in the installed versions.', None)])
+        self.copy_one_button.configure(state='disabled')
+        self._fill_commands(groups)
+
+        self.all_command = fix_matrix.combined_command(plan)
+        self._set_text(self.all_text, [(self.all_command or 'Nothing to update with winget.', None)])
+        self.copy_all_button.configure(state='normal' if self.all_command else 'disabled')
+        self.copy_all_summary.configure(state='normal' if self.all_command else 'disabled')
+        count = sum(1 for p in plan if p.get('winget_id') and p.get('confidence') != 'name')
+        rest = [p['product'] for p in plan if not p.get('winget_id') and p.get('confidence') != 'name']
+        note = []
+        if count:
+            note.append('Updates %d program(s), one after another, with no questions. Paste it into PowerShell '
+                        'or Command Prompt; in an administrator window there is no permission prompt for each program. '
+                        'Programs that are open may be closed while they update.' % count)
+        if rest:
+            note.append('Not covered, update by hand: %s.' % ', '.join(rest))
+        self.all_note.set(' '.join(note))
 
         self.find_tree.delete(*self.find_tree.get_children())
         self.find_rows = {}
@@ -555,20 +619,59 @@ class App:
         p = self.plan_rows.get(sel[0]) if sel else None
         if not p:
             return
-        chunks = []
-        if p.get('command'):
-            chunks += [('Command (double-click the row to copy):\n', None), (p['command'] + '\n\n', 'Medium')]
-        chunks += [('- %s\n' % s, None) for s in p.get('steps') or []]
-        chunks.append(('\nCVEs: %s' % ', '.join(p.get('cves') or []), None))
+        chunks = [('- %s\n' % s, None) for s in p.get('steps') or []]
+        chunks.append(('CVEs: %s' % ', '.join(p.get('cves') or []), None))
         self._set_text(self.plan_detail, chunks)
+        self.copy_one_button.configure(state='normal' if p.get('command') else 'disabled')
 
     def copy_plan_command(self, _event=None):
         sel = self.plan_tree.selection()
         p = self.plan_rows.get(sel[0]) if sel else None
         if p and p.get('command'):
-            self.root.clipboard_clear()
-            self.root.clipboard_append(p['command'])
-            self.status.set('Copied: %s' % p['command'])
+            self.copy(p['command'], p['product'], self.copy_one_button)
+
+    def copy_all(self):
+        if self.all_command:
+            self.copy(self.all_command, 'all winget updates', self.copy_all_button)
+
+    def copy(self, text, what, button=None):
+        self.root.clipboard_clear()
+        self.root.clipboard_append(text)
+        self.status.set('Copied the command for %s. Paste it into PowerShell or Command Prompt.' % what)
+        if button is not None:
+            label = button.cget('text')
+            button.configure(text='Copied')
+            self.root.after(1500, lambda: button.configure(text=label))
+
+    def _wheel(self, event):
+        self.cmd_canvas.yview_scroll(int(-event.delta / 120), 'units')
+
+    def _fill_commands(self, groups):
+        for child in self.cmd_list.winfo_children():
+            child.destroy()
+        self.cmd_list.columnconfigure(1, weight=1)
+        row = 0
+        for _title, entries in groups:
+            for p in entries:
+                if not p.get('command') or p.get('confidence') == 'name':
+                    continue
+                name = tk.Label(self.cmd_list, text=p['product'], anchor='w', background='#ffffff', font=FONT,
+                                width=30)
+                name.grid(row=row, column=0, sticky='w', padx=(8, 6), pady=3)
+                var = tk.StringVar(value=p['command'])
+                entry = ttk.Entry(self.cmd_list, textvariable=var, state='readonly', font=('Consolas', 9))
+                entry.grid(row=row, column=1, sticky='ew', pady=3)
+                entry.var = var  # the entry goes blank if its variable is garbage collected
+                button = ttk.Button(self.cmd_list, text='Copy', width=8)
+                button.configure(command=lambda c=p['command'], n=p['product'], b=button: self.copy(c, n, b))
+                button.grid(row=row, column=2, padx=8, pady=3)
+                for w in (name, entry, button):
+                    w.bind('<MouseWheel>', self._wheel)
+                row += 1
+        if not row:
+            tk.Label(self.cmd_list, text='No commands: every update here is done by hand.', background='#ffffff',
+                     foreground='#5d6878', font=FONT).grid(row=0, column=0, sticky='w', padx=8, pady=6)
+        self.cmd_canvas.yview_moveto(0)
 
     def finding_selected(self, _event=None):
         sel = self.find_tree.selection()
@@ -583,10 +686,13 @@ class App:
         if self.running and not messagebox.askokcancel('WinVulCheck', 'A check is running. Stop it and restart?'):
             return
         exe = sys.executable
-        windowed = os.path.join(os.path.dirname(exe), 'pythonw.exe')
-        script = os.path.join(HERE, 'WinVulCheck.pyw')
-        rc = ctypes.windll.shell32.ShellExecuteW(None, 'runas', windowed if os.path.exists(windowed) else exe,
-                                                 '"%s"' % script, HERE, 1)
+        if winutil.is_frozen():
+            program, params = exe, ''
+        else:
+            windowed = os.path.join(os.path.dirname(exe), 'pythonw.exe')
+            program = windowed if os.path.exists(windowed) else exe
+            params = '"%s"' % os.path.join(HERE, 'WinVulCheck.pyw')
+        rc = ctypes.windll.shell32.ShellExecuteW(None, 'runas', program, params, HERE, 1)
         if rc > 32:  # ShellExecute returns a value above 32 on success
             self.root.destroy()
 

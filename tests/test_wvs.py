@@ -342,10 +342,32 @@ class FixPlan(unittest.TestCase):
         py = [p for p in plan if p['component'] == 'app'][0]
         self.assertEqual((py['target_version'], py['later_line_version'], py['later_line_count']),
                          ('3.13.18', '3.16.0', 1))
-        self.assertEqual(py['command'], 'winget upgrade --id Python.Python.3.13 --exact --source winget')
+        self.assertEqual(py['command'], 'winget upgrade --id Python.Python.3.13 --exact --source winget '
+                                        '--silent --accept-package-agreements --accept-source-agreements '
+                                        '--disable-interactivity')
         self.assertEqual(plan[0]['product'], py['product'])  # the exploited one comes first
         win = [p for p in plan if p['component'] == 'os'][0]
         self.assertEqual((win['method'], win['target_version']), ('windows-update', 'build 26200.9711'))
+
+    def test_combined_command(self):
+        plan = fix_matrix.build_plan(self.findings(), {'python.python.3.13'})
+        plan.append({'method': 'winget', 'winget_id': 'Some.Name', 'confidence': 'name'})
+        # only real winget updates; Windows Update and name-only matches stay out
+        self.assertEqual(fix_matrix.combined_command(plan),
+                         'powershell -NoProfile -Command "%s"' % plan[0]['command'])
+        plan.append(dict(plan[0], winget_id='Git.Git'))
+        self.assertEqual(fix_matrix.combined_command(plan).count('; winget upgrade --id Git.Git --exact'), 1)
+        self.assertEqual(fix_matrix.combined_command([]), '')
+
+    def test_plan_groups_upgrade_old_reports(self):
+        old = {'method': 'winget', 'command': 'winget upgrade --id Git.Git --exact --source winget',
+               'confidence': 'mapped'}
+        groups = fix_matrix.plan_groups([old, {'method': 'manual', 'confidence': 'mapped'},
+                                         {'method': 'manual', 'confidence': 'name'}])
+        self.assertEqual([t for t, _ in groups], ['Update with winget', 'Update by hand',
+                                                  'Matched by name only: check before acting'])
+        self.assertEqual(old['winget_id'], 'Git.Git')
+        self.assertIn('--accept-package-agreements', old['command'])
 
     def test_winget_only_when_installed_through_it(self):
         plan = fix_matrix.build_plan(self.findings(), set())

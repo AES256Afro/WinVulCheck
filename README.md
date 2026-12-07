@@ -31,22 +31,26 @@ Exit code: 0 nothing urgent, 2 something urgent (a critical or actively exploite
 
 ## The window
 
-Double-click `WinVulCheck.pyw`, or run:
+Three ways to open it:
 
-```powershell
-pythonw WinVulCheck.pyw
-```
+- `WinVulCheck.exe` from the GitHub release: one file, no Python needed. Its CVE database and reports live in `%LOCALAPPDATA%\WinVulCheck` (the first check downloads about 250 MB there).
+- Double-click `WinVulCheck.pyw` in this folder, or run `pythonw WinVulCheck.pyw`. Database and reports stay in `data\` and `reports\` here.
+- Build the exe yourself (needs `pip install pyinstaller`): `python -m PyInstaller --noconfirm WinVulCheck.spec`, output in `dist\`.
 
 The left side picks what to check: the four parts, whether to start a Defender scan (none, quick, full or one folder), whether to download CVE updates first, and an optional VirusTotal key. "Run check" scans this PC; "Try it on sample data" runs the demo into `reports\sample`.
 
 The right side has four tabs:
 
-- Summary: one card per part, the "do these first" list, and buttons for the HTML report, the fix script (opened in Notepad, never run) and the reports folder.
-- Fix plan: one row per program to update. Select a row for the steps; double-click to copy its command (usually `winget upgrade --id ...`).
+- Summary: one card per part, the "do these first" list, and buttons for the HTML report, the fix script (opened in Notepad, never run), the reports folder, and "Copy all updates as one command".
+- Fix plan: programs grouped by how they update (winget, Windows Update, by hand). Select one for its steps and a "Copy command" button. Below that, a Commands list with a Copy button per program, and at the bottom one command that runs every winget update in a row.
 - Other findings: antivirus detections, malware leads and setting changes, each with why it matters and how to change it.
 - Progress: the same lines the command line prints.
 
-On start the window shows the last report in `reports\`. "Restart as administrator" reopens it elevated so Defender exclusions and WMI subscriptions can be read. The window writes the same four files as the command line.
+On start the window shows the last report. "Restart as administrator" reopens it elevated so Defender exclusions and WMI subscriptions can be read. The window writes the same four files as the command line.
+
+### The update commands
+
+Each winget command carries `--silent --accept-package-agreements --accept-source-agreements --disable-interactivity`, so it runs to the end without asking anything. winget upgrades one package per call, so the combined command is the calls joined with `;` inside `powershell -NoProfile -Command "..."`: the same line works pasted into PowerShell or Command Prompt, and one failed package does not stop the rest. Run it from an administrator window to avoid a permission prompt per program. Open programs may be closed while they update. The HTML report has the same commands, each with a Copy button.
 
 ## What you get
 
@@ -92,13 +96,14 @@ Each run writes four files to `reports\`:
 python -m unittest discover -s tests
 ```
 
-44 tests, no network or Windows state needed.
+46 tests, no network or Windows state needed.
 
 ## Layout
 
 ```
 winvulnscan.py        command line
 WinVulCheck.pyw       desktop window (wvs/gui.py, tkinter)
+WinVulCheck.spec      PyInstaller build of the window
 wvs/inventory.py      Windows version, installed programs, installed updates
 wvs/cve_fetcher.py    NVD feeds, SQLite store
 wvs/matcher.py        product map and matching rules

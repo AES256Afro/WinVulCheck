@@ -23,6 +23,29 @@ def is_windows():
     return os.name == 'nt'
 
 
+def is_frozen():
+    return bool(getattr(sys, 'frozen', False))
+
+
+def app_home():
+    """The folder that holds data\\ and reports\\. From source that is the
+    project folder. The packaged exe uses %LOCALAPPDATA%\\WinVulCheck, so the
+    250 MB CVE database does not land next to the exe on a Desktop or in a
+    Downloads folder, and an exe under Program Files still has somewhere to write."""
+    if not is_frozen():
+        return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    home = os.path.join(os.environ.get('LOCALAPPDATA') or os.path.expanduser('~'), 'WinVulCheck')
+    iocs = os.path.join(home, 'data', 'iocs.json')
+    if not os.path.exists(iocs):
+        # The exe carries the empty known-bad hash list; copy it out once so it can be edited.
+        os.makedirs(os.path.dirname(iocs), exist_ok=True)
+        bundled = os.path.join(getattr(sys, '_MEIPASS', ''), 'data', 'iocs.json')
+        if os.path.exists(bundled):
+            with open(bundled, 'rb') as src, open(iocs, 'wb') as dst:
+                dst.write(src.read())
+    return home
+
+
 def is_admin():
     if not is_windows():
         return False

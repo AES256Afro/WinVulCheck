@@ -19,6 +19,26 @@ from .versioncmp import compare_versions
 
 SEVERITY_RANK = {'Critical': 4, 'High': 3, 'Medium': 2, 'Low': 1}
 _WINGET_ID = re.compile(r'^[A-Za-z0-9][A-Za-z0-9.+\-_]*$')
+# Answers every question winget or the installer would ask, so a copied
+# command runs to the end without stopping for input.
+WINGET_FLAGS = '--silent --accept-package-agreements --accept-source-agreements --disable-interactivity'
+
+
+def winget_command(package_id):
+    return 'winget upgrade --id %s --exact --source winget %s' % (package_id, WINGET_FLAGS)
+
+
+def combined_command(plan):
+    """Every winget update in the plan as one line. winget upgrade takes one
+    package per call, so the calls are joined with ';', which carries on past a
+    package that fails. Command Prompt does not treat ';' as a separator and
+    PowerShell 5.1 has no '&&', so the chain is handed to powershell -Command:
+    the same line then works pasted into either shell."""
+    calls = [winget_command(e['winget_id']) for e in plan
+             if e.get('winget_id') and e.get('confidence') != 'name']
+    if not calls:
+        return ''
+    return 'powershell -NoProfile -Command "%s"' % '; '.join(calls)
 
 
 def severity_rank(severity):
@@ -60,6 +80,25 @@ def action_for(f):
         text += ' Exploited in real attacks (CISA KEV%s).' % (
             ', remediation due ' + f['kev_due'] if f.get('kev_due') else '')
     return text
+
+
+PLAN_GROUPS = (('winget', 'Update with winget'), ('windows-update', 'Update through Windows Update'),
+               ('manual', 'Update by hand'), ('name', 'Matched by name only: check before acting'))
+
+
+def plan_groups(plan):
+    """Plan entries grouped by how they are updated: [(title, entries)], empty groups left out."""
+    buckets = {key: [] for key, _ in PLAN_GROUPS}
+    for p in plan:
+        # Reports written before winget_id existed carry the id only inside the command.
+        if p.get('method') == 'winget' and not p.get('winget_id'):
+            m = re.search(r'--id (\S+)', p.get('command') or '')
+            if m:
+                p['winget_id'] = m.group(1)
+                p['command'] = winget_command(m.group(1))
+        key = 'name' if p.get('confidence') == 'name' else p.get('method')
+        buckets.get(key, buckets['manual']).append(p)
+    return [(title, buckets[key]) for key, title in PLAN_GROUPS if buckets[key]]
 
 
 def build_matrix(findings):
@@ -146,8 +185,10 @@ def _fill_method(entry, first, winget_ids):
         chosen = next((w for w in winget if w.lower() in winget_ids), '')
     if chosen:
         entry['method'] = 'winget'
-        entry['command'] = 'winget upgrade --id %s --exact --source winget' % chosen
-        steps.append('Run the command in a terminal. It updates %s %s.' % (entry['product'], goal))
+        entry['winget_id'] = chosen
+        entry['command'] = winget_command(chosen)
+        steps.append('Run its command (in the Commands list) in a terminal. It updates %s %s.'
+                     % (entry['product'], goal))
     hint = first.get('update_hint') or ''
     if hint:
         steps.append(hint)
@@ -155,7 +196,7 @@ def _fill_method(entry, first, winget_ids):
         steps.append('Update %s %s from the vendor\'s site or its built-in updater.'
                      % (entry['product'], goal))
         if winget and winget_ids is None:
-            steps.append('If you use winget: winget upgrade --id %s --exact' % winget[0])
+            steps.append('If you use winget: %s' % winget_command(winget[0]))
     if entry['later_line_version']:
         steps.append('%d of these CVEs are fixed only in %s, a newer release line. '
                      'Plan the move to that line.' % (entry['later_line_count'],

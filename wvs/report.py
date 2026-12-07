@@ -3,6 +3,8 @@ import csv
 import json
 from html import escape as e
 
+from . import fix_matrix
+
 SEVERITIES = ('Critical', 'High', 'Medium', 'Low', 'Unknown')
 
 _CSS = """
@@ -41,6 +43,11 @@ details{margin:6px 0}summary{cursor:pointer;color:var(--accent)}
 .tools{display:flex;gap:10px;flex-wrap:wrap;margin:8px 0}
 input,select{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
 ul{margin:6px 0;padding-left:20px}
+.cmd{display:flex;gap:8px;align-items:flex-start;margin:6px 0}.cmd pre{flex:1;margin:0}
+.cmds td{vertical-align:middle}.cmds td:first-child{width:24%}
+button.copy{font:inherit;font-size:13px;padding:5px 12px;border:1px solid var(--line);border-radius:6px;
+background:var(--card);color:var(--ink);cursor:pointer;white-space:nowrap}button.copy:hover{border-color:var(--accent)}
+.all pre{max-height:9em;overflow:auto}
 """
 
 _JS = """
@@ -48,7 +55,17 @@ function wvsFilter(){var q=document.getElementById('q').value.toLowerCase(),
 s=document.getElementById('sev').value,rows=document.querySelectorAll('#matrix tbody tr'),n=0;
 rows.forEach(function(r){var ok=(!s||r.dataset.sev===s)&&(!q||r.textContent.toLowerCase().indexOf(q)>=0);
 r.style.display=ok?'':'none';if(ok)n++;});document.getElementById('shown').textContent=n+' shown';}
+function wvsCopy(b){var t=b.parentNode.querySelector('pre').textContent;
+function done(){b.textContent='Copied';setTimeout(function(){b.textContent='Copy';},1500);}
+function old(){var a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();
+try{document.execCommand('copy');done();}catch(x){}document.body.removeChild(a);}
+if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(t).then(done,old);}else{old();}}
 """
+
+
+def _cmd(text):
+    return ('<div class="cmd"><pre>%s</pre><button type="button" class="copy" onclick="wvsCopy(this)">'
+            'Copy</button></div>' % e(text))
 
 
 def _tag(text, cls=None):
@@ -152,13 +169,36 @@ def _plan_rows(plan):
     rows = []
     for p in plan:
         how = ''.join('<li>%s</li>' % e(s) for s in p['steps'])
-        cmd = '<pre>%s</pre>' % e(p['command']) if p['command'] else ''
         rows.append('<tr><td><b>%s</b><br><span class="dim">installed: %s</span></td><td class="n">%s</td>'
-                    '<td class="n">%d%s</td><td class="n">%s</td><td>%s<ul>%s</ul></td></tr>' % (
+                    '<td class="n">%d%s</td><td class="n">%s</td><td><ul>%s</ul></td></tr>' % (
                         e(p['product']), e(p['installed_version']), e(p['target_version'] or 'current release'),
                         p['cve_count'], ' <span class="kev">(%d exploited)</span>' % p['kev_count']
-                        if p['kev_count'] else '', _tag(p['worst_severity']), cmd, how))
+                        if p['kev_count'] else '', _tag(p['worst_severity']), how))
     return rows
+
+
+def _commands(plan):
+    rows = []
+    for title, entries in fix_matrix.plan_groups(plan):
+        for p in entries:
+            if p['command']:
+                rows.append('<tr><td>%s</td><td>%s</td></tr>' % (e(p['product']), _cmd(p['command'])))
+    if not rows:
+        return ''
+    out = ['<h3 id="commands">Commands</h3>',
+           '<div class="wrap"><table class="cmds"><tbody>%s</tbody></table></div>' % ''.join(rows)]
+    combined = fix_matrix.combined_command(plan)
+    if combined:
+        count = sum(1 for p in plan if p.get('winget_id'))
+        rest = [p['product'] for p in plan if not p.get('winget_id')]
+        out.append('<h3>Update everything winget can, in one command</h3><div class="box all">%s'
+                   '<p class="dim">Updates %d program(s), one after another, with every question answered in '
+                   'the command. Paste it into PowerShell or Command Prompt; in an administrator window there is no '
+                   'permission prompt for each program. Programs that are open may be closed while they '
+                   'update.%s</p></div>' % (
+                       _cmd(combined), count,
+                       ' Not covered, update by hand: %s.' % e(', '.join(rest)) if rest else ''))
+    return ''.join(out)
 
 
 def _matrix_rows(rows):
@@ -191,7 +231,10 @@ def _vulnerabilities(vuln, meta):
                   ', last synchronised ' + db['last_sync'] if db.get('last_sync') else ''))
     plan = [p for p in vuln['plan'] if p['confidence'] != 'name']
     if plan:
-        out.append(_table(['Product', 'Update to', 'CVEs', 'Worst', 'How'], _plan_rows(plan)))
+        for title, entries in fix_matrix.plan_groups(plan):
+            out.append('<h3>%s (%d)</h3>' % (e(title), len(entries)))
+            out.append(_table(['Product', 'Update to', 'CVEs', 'Worst', 'How'], _plan_rows(entries)))
+        out.append(_commands(plan))
     else:
         out.append('<div class="box"><p>No known vulnerabilities match the installed versions.</p></div>')
     out.append('<h2 id="matrix-h">Fix matrix</h2>')

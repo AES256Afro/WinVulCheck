@@ -4,3 +4,5 @@ reports/
 data/cvedb.sqlite*
 data/feeds/
 draft-qwen-*.zip
+build/
+dist/
