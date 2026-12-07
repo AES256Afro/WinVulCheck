@@ -14,6 +14,7 @@ import re
 import subprocess
 import tempfile
 
+from . import winutil
 from .versioncmp import compare_versions
 
 SEVERITY_RANK = {'Critical': 4, 'High': 3, 'Medium': 2, 'Low': 1}
@@ -173,7 +174,7 @@ def winget_installed_ids(timeout=120):
     try:
         subprocess.run(['winget', 'export', '-o', path, '--disable-interactivity'],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                       stdin=subprocess.DEVNULL, timeout=timeout)
+                       stdin=subprocess.DEVNULL, timeout=timeout, creationflags=winutil.NO_WINDOW)
         with open(path, 'r', encoding='utf-8-sig') as f:
             data = json.load(f)
     except (OSError, ValueError, subprocess.SubprocessError):

@@ -29,6 +29,25 @@ Run it from an elevated prompt to also read Defender exclusions and WMI event su
 
 Exit code: 0 nothing urgent, 2 something urgent (a critical or actively exploited CVE, an unresolved virus detection, or a critical or high malware lead), 1 the run failed.
 
+## The window
+
+Double-click `WinVulCheck.pyw`, or run:
+
+```powershell
+pythonw WinVulCheck.pyw
+```
+
+The left side picks what to check: the four parts, whether to start a Defender scan (none, quick, full or one folder), whether to download CVE updates first, and an optional VirusTotal key. "Run check" scans this PC; "Try it on sample data" runs the demo into `reports\sample`.
+
+The right side has four tabs:
+
+- Summary: one card per part, the "do these first" list, and buttons for the HTML report, the fix script (opened in Notepad, never run) and the reports folder.
+- Fix plan: one row per program to update. Select a row for the steps; double-click to copy its command (usually `winget upgrade --id ...`).
+- Other findings: antivirus detections, malware leads and setting changes, each with why it matters and how to change it.
+- Progress: the same lines the command line prints.
+
+On start the window shows the last report in `reports\`. "Restart as administrator" reopens it elevated so Defender exclusions and WMI subscriptions can be read. The window writes the same four files as the command line.
+
 ## What you get
 
 Each run writes four files to `reports\`:
@@ -73,12 +92,13 @@ Each run writes four files to `reports\`:
 python -m unittest discover -s tests
 ```
 
-41 tests, no network or Windows state needed.
+44 tests, no network or Windows state needed.
 
 ## Layout
 
 ```
 winvulnscan.py        command line
+WinVulCheck.pyw       desktop window (wvs/gui.py, tkinter)
 wvs/inventory.py      Windows version, installed programs, installed updates
 wvs/cve_fetcher.py    NVD feeds, SQLite store
 wvs/matcher.py        product map and matching rules
@@ -88,6 +108,7 @@ wvs/virus_scan.py     Defender and ClamAV
 wvs/malware_scan.py   heuristic malware checks
 wvs/hardening.py      setting checks
 wvs/report.py         HTML, JSON, CSV
+wvs/gui.py            desktop window
 wvs/demo_cves.json    sample CVE records for --demo
 data/iocs.json        your own known-bad hashes
 tests/test_wvs.py     tests

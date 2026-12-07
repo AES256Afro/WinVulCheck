@@ -52,6 +52,11 @@ _PS_PREFIX = ("$ProgressPreference='SilentlyContinue';"
               "[Console]::OutputEncoding=[Text.Encoding]::UTF8;")
 
 
+# Started from the desktop app (pythonw, no console), every child console
+# program would otherwise flash its own window.
+NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+
+
 def run_ps(script, timeout=90):
     """Run a PowerShell snippet. Returns (ok, stdout_text, stderr_text)."""
     if not is_windows():
@@ -60,7 +65,7 @@ def run_ps(script, timeout=90):
            '-ExecutionPolicy', 'Bypass', '-Command', _PS_PREFIX + script]
     try:
         p = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                           stderr=subprocess.PIPE, timeout=timeout)
+                           stderr=subprocess.PIPE, timeout=timeout, creationflags=NO_WINDOW)
     except subprocess.TimeoutExpired:
         return False, '', 'PowerShell timed out after %ss' % timeout
     except OSError as e:

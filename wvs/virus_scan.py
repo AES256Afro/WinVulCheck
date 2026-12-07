@@ -206,7 +206,7 @@ def run_clam_scan(path, timeout=3600):
     try:
         p = subprocess.run([exe, '--recursive', '--infected', '--no-summary', path],
                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                           stderr=subprocess.PIPE, timeout=timeout)
+                           stderr=subprocess.PIPE, timeout=timeout, creationflags=winutil.NO_WINDOW)
     except subprocess.TimeoutExpired:
         result['message'] = 'ClamAV scan stopped after %d s.' % timeout
         return result

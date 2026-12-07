@@ -541,5 +541,55 @@ class CommandLine(unittest.TestCase):
             self.assertIn('Demo run', buf.getvalue())
 
 
+try:
+    from wvs import gui
+except ImportError:  # Python built without tkinter
+    gui = None
+
+
+@unittest.skipIf(gui is None, 'tkinter not available')
+class Window(unittest.TestCase):
+    RESULT = {
+        'vulnerabilities': {
+            'findings': [{'severity': 'Critical', 'kev': True}, {'severity': 'High'}, {'severity': 'Low'}],
+            'plan': [{'confidence': 'confirmed'}, {'confidence': 'name'}],
+        },
+        'virus': {'defender': {'enabled': True, 'realtime': False}, 'detections': [{}, {}],
+                  'findings': [{'severity': 'High', 'title': 'Unresolved detection: X',
+                                'detail': 'C:\\bad.exe', 'fix': 'Remove it.'}]},
+        'malware': {'findings': [{'severity': 'Info', 'title': 'noise'},
+                                 {'severity': 'Medium', 'category': 'Process', 'title': 'odd', 'fix': 'Look.'}]},
+        'hardening': [
+            {'status': 'pass', 'severity': 'High', 'title': 'ok', 'current': 'On'},
+            {'status': 'fail', 'severity': 'Critical', 'title': 'Firewall is on', 'current': 'Off',
+             'why': 'Blocks inbound.', 'steps': ['Turn it on.'], 'commands': ['Set-NetFirewallProfile -Enabled True']},
+            {'status': 'warn', 'severity': 'High', 'title': 'AutoPlay is off', 'current': 'On',
+             'caution': 'USB drives no longer open by themselves.'},
+        ],
+    }
+
+    def test_summary_figures(self):
+        s = gui.summarize(self.RESULT)
+        self.assertEqual(s['vuln'], {'total': 3, 'critical': 1, 'high': 1, 'kev': 1, 'products': 1})
+        self.assertEqual(s['virus'], {'on': True, 'realtime': False, 'unresolved': 1, 'detections': 2})
+        self.assertEqual(s['malware'], {'leads': 1, 'serious': 0})
+        self.assertEqual(s['hardening'], {'fail': 1, 'warn': 1, 'pass': 1})
+
+    def test_parts_not_run_are_left_out(self):
+        self.assertEqual(gui.summarize({'vulnerabilities': None, 'virus': None}), {})
+
+    def test_findings_rows(self):
+        rows = gui.findings_rows(self.RESULT)
+        self.assertEqual([r[0] for r in rows], ['Critical', 'High', 'Medium', 'Low'])
+        firewall = rows[0]
+        self.assertEqual(firewall[2], 'Firewall is on (now: Off)')
+        self.assertEqual(firewall[3], 'Blocks inbound.')
+        self.assertIn('PowerShell as administrator: Set-NetFirewallProfile', firewall[4])
+        self.assertEqual(rows[1][3], 'C:\\bad.exe')
+        # a warning is advice, so it ranks below real problems whatever its own severity
+        self.assertEqual(rows[3][2], 'AutoPlay is off (now: On)')
+        self.assertIn('Note: USB drives', rows[3][4])
+
+
 if __name__ == '__main__':
     unittest.main()

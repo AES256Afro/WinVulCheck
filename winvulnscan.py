@@ -223,13 +223,24 @@ def is_urgent(result):
 def main(argv=None):
     args = parse_args(argv)
     winutil.enable_color()
+    outcome = execute(args)
+    if outcome is None:
+        return 1
+    if args.open and winutil.is_windows():
+        os.startfile(outcome['paths']['html'])  # noqa: only exists on Windows
+    return outcome['code']
+
+
+def execute(args):
+    """One full run. Returns {'code', 'result', 'paths'}, or None when this
+    machine cannot be checked. The desktop app calls this too."""
     started = time.time()
     notes = []
     live = not (args.demo or args.inventory)
     if live and not winutil.is_windows():
         say('This tool checks a Windows PC. On another system use --demo, or --inventory FILE '
             'with a snapshot made on Windows.')
-        return 1
+        return None
 
     say(c('WinVulCheck %s' % __version__, 'bold'))
     if args.demo:
@@ -282,15 +293,15 @@ def main(argv=None):
     if result['vulnerabilities'] is not None:
         report.write_csv(paths['csv'], result)
         say('  %s' % paths['csv'])
-        script = os.path.join(args.out, 'fix-plan-%s.ps1' % stamp)
-        fix_matrix.write_fix_script(script, result['vulnerabilities']['plan'],
+        paths['ps1'] = os.path.join(args.out, 'fix-plan-%s.ps1' % stamp)
+        fix_matrix.write_fix_script(paths['ps1'], result['vulnerabilities']['plan'],
                                     result['hardening'] or (), result['meta']['generated'])
-        say('  %s  (review it, then run it to apply the updates)' % script)
+        say('  %s  (review it, then run it to apply the updates)' % paths['ps1'])
+    else:
+        del paths['csv']
     for note in notes:
         say(c('  note: ' + note, 'gray'))
-    if args.open and winutil.is_windows():
-        os.startfile(paths['html'])  # noqa: only exists on Windows
-    return 2 if is_urgent(result) else 0
+    return {'code': 2 if is_urgent(result) else 0, 'result': result, 'paths': paths}
 
 
 if __name__ == '__main__':
