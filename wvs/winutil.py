@@ -59,7 +59,7 @@ def system_root():
     return os.environ.get('SystemRoot') or r'C:\Windows'
 
 
-def _powershell_exe():
+def powershell_exe():
     # Full path: a powershell.exe planted earlier on PATH must never be run by
     # a security tool. Sysnative only exists for a 32-bit Python on 64-bit
     # Windows, where System32 would silently give the 32-bit PowerShell.
@@ -84,7 +84,7 @@ def run_ps(script, timeout=90):
     """Run a PowerShell snippet. Returns (ok, stdout_text, stderr_text)."""
     if not is_windows():
         return False, '', 'not on Windows'
-    cmd = [_powershell_exe(), '-NoLogo', '-NoProfile', '-NonInteractive',
+    cmd = [powershell_exe(), '-NoLogo', '-NoProfile', '-NonInteractive',
            '-ExecutionPolicy', 'Bypass', '-Command', _PS_PREFIX + script]
     try:
         p = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,

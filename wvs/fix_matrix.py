@@ -28,14 +28,19 @@ def winget_command(package_id):
     return 'winget upgrade --id %s --exact --source winget %s' % (package_id, WINGET_FLAGS)
 
 
+def winget_steps(plan):
+    """(program, winget command) for every plan entry that winget updates."""
+    return [(e['product'], winget_command(e['winget_id'])) for e in plan
+            if e.get('winget_id') and e.get('confidence') != 'name']
+
+
 def combined_command(plan):
     """Every winget update in the plan as one line. winget upgrade takes one
     package per call, so the calls are joined with ';', which carries on past a
     package that fails. Command Prompt does not treat ';' as a separator and
     PowerShell 5.1 has no '&&', so the chain is handed to powershell -Command:
     the same line then works pasted into either shell."""
-    calls = [winget_command(e['winget_id']) for e in plan
-             if e.get('winget_id') and e.get('confidence') != 'name']
+    calls = [command for _program, command in winget_steps(plan)]
     if not calls:
         return ''
     return 'powershell -NoProfile -Command "%s"' % '; '.join(calls)

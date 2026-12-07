@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from wvs import ai, cve_fetcher, fix_matrix, hardening, malware_scan, matcher, report, virus_scan  # noqa: E402
+from wvs import actions, ai, cve_fetcher, fix_matrix, hardening, malware_scan, matcher, report, virus_scan  # noqa: E402
 from wvs.cve_fetcher import CveStore, FeedSync, MemoryStore, trim_cve  # noqa: E402
 from wvs.inventory import DEMO_INVENTORY, describe_os  # noqa: E402
 from wvs.matcher import Matcher, affected_status, parse_range  # noqa: E402
@@ -568,6 +568,72 @@ class CommandLine(unittest.TestCase):
             self.assertIn('Demo run', buf.getvalue())
 
 
+class FixActions(unittest.TestCase):
+    PY = {'product': 'Python 3.14.6 (64-bit)', 'component': 'app', 'confidence': 'mapped',
+          'winget_id': 'Python.Python.3.14', 'cves': ['CVE-2026-1111'],
+          'steps': ['Run the command in a terminal.', 'Install the current Python 3.14 from python.org.']}
+
+    def test_plan_entries(self):
+        a = actions.plan_action(self.PY)
+        self.assertEqual(a['run'], [(self.PY['product'], fix_matrix.winget_command('Python.Python.3.14'))])
+        self.assertFalse(a['admin'])
+        self.assertEqual(a['open'], ('Open python.org', 'https://python.org', ''))
+        dotnet = dict(self.PY, winget_id='', steps=['Install the current .NET 8.0 runtime from '
+                                                    'dotnet.microsoft.com/download.'])
+        a = actions.plan_action(dotnet)
+        self.assertEqual((a['run'], a['open'][0], a['open'][1]),
+                         ([], 'Open dotnet.microsoft.com', 'https://dotnet.microsoft.com/download'))
+        windows = {'product': 'Windows 11', 'component': 'os', 'confidence': 'mapped',
+                   'command': 'Start-Process ms-settings:windowsupdate', 'cves': ['CVE-2026-2222']}
+        self.assertEqual(actions.plan_action(windows), {'run': [], 'admin': False, 'caution': '',
+                                                        'open': actions.WINDOWS_UPDATE})
+        named = dict(self.PY, confidence='name', steps=["Update it from the vendor's site."],
+                     cves=['not-a-cve', 'CVE-2026-3333'])
+        a = actions.plan_action(named)
+        self.assertEqual(a['run'], [])  # a name-only match is never run
+        self.assertEqual(a['open'][1], 'https://nvd.nist.gov/vuln/detail/CVE-2026-3333')
+
+    def test_run_all_is_elevated_and_skips_name_matches(self):
+        plan = [self.PY, dict(self.PY, product='Other', confidence='name', winget_id='Other.App'),
+                dict(self.PY, product='Git', winget_id='Git.Git')]
+        a = actions.run_all_action(plan)
+        self.assertTrue(a['admin'])
+        self.assertEqual([label for label, _c in a['run']], [self.PY['product'], 'Git'])
+
+    def test_settings(self):
+        user_only = actions.setting_action({'id': 'file-extensions', 'title': 'File extensions are shown',
+                                            'commands': ['Set-ItemProperty "HKCU:/Software/x" -Name HideFileExt -Value 0']})
+        self.assertFalse(user_only['admin'])
+        self.assertEqual(user_only['open'][1:], ('control.exe', 'folders'))
+        machine = actions.setting_action({'id': 'rdp', 'title': 'Remote Desktop is off', 'caution': 'Disconnects.',
+                                          'commands': ['Set-ItemProperty "HKLM:/SYSTEM/x" -Name fDenyTSConnections -Value 1']})
+        self.assertTrue(machine['admin'])
+        self.assertEqual((machine['open'][1], machine['caution']), ('ms-settings:remotedesktop', 'Disconnects.'))
+        updates = actions.setting_action({'id': 'updates-recent', 'title': 'Updated',
+                                          'commands': ['Start-Process ms-settings:windowsupdate']})
+        self.assertEqual((updates['run'], updates['open']), ([], actions.WINDOWS_UPDATE))
+        self.assertEqual(actions.setting_action({'id': 'av-pua', 'commands': []})['open'], actions.WINDOWS_SECURITY)
+        self.assertIsNone(actions.setting_action({'id': 'password-length', 'commands': []})['open'])
+
+    def test_malware_and_virus(self):
+        here = os.path.abspath(__file__)
+        a = actions.malware_action({'category': 'Process', 'path': here})
+        self.assertEqual(a['open'], ('Show in Explorer', 'explorer.exe', '/select,"%s"' % here))
+        self.assertEqual(a['run'], [])
+        gone = {'category': 'Autorun', 'path': os.path.join(os.path.dirname(here), 'no-such-file.exe')}
+        self.assertEqual(actions.malware_action(gone)['open'][1], 'ms-settings:startupapps')
+        self.assertIsNone(actions.malware_action({'category': 'File'})['open'])
+        self.assertEqual(actions.virus_action({})['open'], actions.WINDOWS_SECURITY)
+
+    def test_powershell_script(self):
+        script = actions.powershell_script("Bob's PC", [('A', 'winget upgrade --id A'), ('B', 'net accounts')])
+        lines = script.splitlines()
+        self.assertIn("WinVulCheck: Bob''s PC", lines[0])
+        self.assertIn('winget upgrade --id A', lines)
+        self.assertIn('net accounts', lines)
+        self.assertTrue(any('[2/2] B' in line for line in lines))
+
+
 class FakeModelServer(BaseHTTPRequestHandler):
     """Answers like LM Studio. Model 'streamer' streams its reasoning and answer, 'broken'
     gets HTTP 500 and 'locked' 401, the rest one JSON answer. With reject_max_tokens set,
@@ -874,6 +940,8 @@ class Window(unittest.TestCase):
         # a warning is advice, so it ranks below real problems whatever its own severity
         self.assertEqual(rows[3][2], 'AutoPlay is off (now: On)')
         self.assertIn('Note: USB drives', rows[3][4])
+        self.assertTrue(rows[0][5]['admin'] and rows[0][5]['run'])  # the firewall command needs admin
+        self.assertEqual(rows[1][5]['open'], actions.WINDOWS_SECURITY)
 
 
 if __name__ == '__main__':

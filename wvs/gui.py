@@ -21,7 +21,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from tkinter import font as tkfont
 
-from . import __version__, ai, fix_matrix, report, winutil
+from . import __version__, actions, ai, fix_matrix, report, winutil
 from .gui_ai import AiPanel
 
 HERE = winutil.app_home()
@@ -94,14 +94,16 @@ def summarize(result):
 
 
 def findings_rows(result):
-    """Everything besides CVEs that needs a look, as (severity, area, finding, detail, what to do)."""
+    """Everything besides CVEs that needs a look, as (severity, area, finding, detail, what to do,
+    action for the Run and Open buttons)."""
     rows = []
     for f in (result.get('virus') or {}).get('findings') or []:
-        rows.append((f['severity'], 'Virus', f['title'], f.get('detail') or '', f.get('fix') or ''))
+        rows.append((f['severity'], 'Virus', f['title'], f.get('detail') or '', f.get('fix') or '',
+                     actions.virus_action(f)))
     for f in (result.get('malware') or {}).get('findings') or []:
         if f['severity'] != 'Info':
             rows.append((f['severity'], f.get('category') or 'Malware', f['title'],
-                         f.get('detail') or '', f.get('fix') or ''))
+                         f.get('detail') or '', f.get('fix') or '', actions.malware_action(f)))
     for h in result.get('hardening') or []:
         if h['status'] in ('fail', 'warn'):
             how = list(h.get('steps') or [])
@@ -111,7 +113,7 @@ def findings_rows(result):
                 how.append('Note: %s' % h['caution'])
             label = h['severity'] if h['status'] == 'fail' else 'Low'
             rows.append((label, 'Setting', '%s (now: %s)' % (h['title'], h['current']),
-                         h.get('why') or '', '\n'.join(how)))
+                         h.get('why') or '', '\n'.join(how), actions.setting_action(h)))
     rows.sort(key=lambda r: SEV_RANK.get(r[0], 9))
     return rows
 
@@ -345,12 +347,17 @@ class App:
         self.plan_detail.configure(state='disabled')
         side = ttk.Frame(detail)
         side.pack(side='left', padx=(8, 0), anchor='n')
-        self.copy_one_button = ttk.Button(side, text='Copy command', width=14, state='disabled',
+        self.copy_one_button = ttk.Button(side, text='Copy command', state='disabled',
                                           command=self.copy_plan_command)
-        self.copy_one_button.pack(fill='x')
-        self.explain_plan_button = ttk.Button(side, text='Explain (AI)', width=14, state='disabled',
+        self.copy_one_button.grid(row=0, column=0, sticky='ew')
+        self.run_one_button = ttk.Button(side, text='Run in PowerShell', state='disabled',
+                                         command=self.run_plan)
+        self.run_one_button.grid(row=0, column=1, sticky='ew', padx=(6, 0))
+        self.open_one_button = ttk.Button(side, text='Open', state='disabled', command=self.open_plan)
+        self.open_one_button.grid(row=1, column=0, sticky='ew', pady=(6, 0))
+        self.explain_plan_button = ttk.Button(side, text='Explain (AI)', state='disabled',
                                               command=self.explain_plan)
-        self.explain_plan_button.pack(fill='x', pady=(6, 0))
+        self.explain_plan_button.grid(row=1, column=1, sticky='ew', padx=(6, 0), pady=(6, 0))
         self.plan_tree.bind('<<TreeviewSelect>>', self.plan_selected)
         self.plan_tree.bind('<Double-1>', self.copy_plan_command)
         self.plan_rows = {}
@@ -380,8 +387,12 @@ class App:
                                 font=('Consolas', 9), background='#f6f7f9', borderwidth=0)
         self.all_text.pack(side='left', fill='x', expand=True)
         self.all_text.configure(state='disabled')
-        self.copy_all_button = ttk.Button(row, text='Copy all', width=12, command=self.copy_all)
-        self.copy_all_button.pack(side='left', padx=(8, 0), anchor='n')
+        buttons = ttk.Frame(row)
+        buttons.pack(side='left', padx=(8, 0), anchor='n')
+        self.copy_all_button = ttk.Button(buttons, text='Copy all', command=self.copy_all)
+        self.copy_all_button.pack(fill='x')
+        self.run_all_button = ttk.Button(buttons, text='Run all as admin', command=self.run_all)
+        self.run_all_button.pack(fill='x', pady=(6, 0))
         self.all_note = tk.StringVar()
         ttk.Label(combined, textvariable=self.all_note, style='Dim.TLabel', wraplength=760,
                   justify='left').pack(anchor='w', pady=(4, 0))
@@ -398,11 +409,18 @@ class App:
         self.find_detail.pack(fill='x', pady=(8, 0))
         self.find_detail.tag_configure('head', font=('Segoe UI Semibold', 10))
         self.find_detail.configure(state='disabled')
-        self.explain_find_button = ttk.Button(tab, text='Explain (AI)', state='disabled',
+        row = ttk.Frame(tab)
+        row.pack(fill='x', pady=(6, 0))
+        self.run_find_button = ttk.Button(row, text='Run fix', state='disabled', command=self.run_finding)
+        self.run_find_button.pack(side='left')
+        self.open_find_button = ttk.Button(row, text='Open', state='disabled', command=self.open_finding)
+        self.open_find_button.pack(side='left', padx=(6, 0))
+        self.explain_find_button = ttk.Button(row, text='Explain (AI)', state='disabled',
                                               command=self.explain_finding)
-        self.explain_find_button.pack(anchor='w', pady=(6, 0))
+        self.explain_find_button.pack(side='left', padx=(6, 0))
         self.find_tree.bind('<<TreeviewSelect>>', self.finding_selected)
         self.find_rows = {}
+        self.find_actions = {}
 
     def _build_log(self):
         tab = ttk.Frame(self.tabs, padding=12)
@@ -583,30 +601,35 @@ class App:
                 self.plan_rows[iid] = p
         self._set_text(self.plan_detail, [('Select a program above.' if self.plan_rows
                                            else 'No known vulnerabilities in the installed versions.', None)])
-        self.copy_one_button.configure(state='disabled')
-        self.explain_plan_button.configure(state='disabled')
+        for b in (self.copy_one_button, self.run_one_button, self.open_one_button, self.explain_plan_button):
+            b.configure(state='disabled')
+        self.open_one_button.configure(text='Open')
         self._fill_commands(groups)
 
+        self.plan = plan
         self.all_command = fix_matrix.combined_command(plan)
         self._set_text(self.all_text, [(self.all_command or 'Nothing to update with winget.', None)])
-        self.copy_all_button.configure(state='normal' if self.all_command else 'disabled')
-        self.copy_all_summary.configure(state='normal' if self.all_command else 'disabled')
-        count = sum(1 for p in plan if p.get('winget_id') and p.get('confidence') != 'name')
+        for b in (self.copy_all_button, self.run_all_button, self.copy_all_summary):
+            b.configure(state='normal' if self.all_command else 'disabled')
+        count = len(fix_matrix.winget_steps(plan))
         rest = [p['product'] for p in plan if not p.get('winget_id') and p.get('confidence') != 'name']
         note = []
         if count:
             note.append('Updates %d program(s), one after another, with no questions. Paste it into PowerShell '
-                        'or Command Prompt; in an administrator window there is no permission prompt for each program. '
-                        'Programs that are open may be closed while they update.' % count)
+                        'or Command Prompt, or press "Run all as admin": in an administrator window there is no '
+                        'permission prompt for each program. Programs that are open may be closed while they '
+                        'update.' % count)
         if rest:
             note.append('Not covered, update by hand: %s.' % ', '.join(rest))
         self.all_note.set(' '.join(note))
 
         self.find_tree.delete(*self.find_tree.get_children())
         self.find_rows = {}
-        for sev, area, finding, detail, how in findings_rows(result):
+        self.find_actions = {}
+        for sev, area, finding, detail, how, action in findings_rows(result):
             iid = self.find_tree.insert('', 'end', tags=(sev,), values=(sev, area, finding))
             self.find_rows[iid] = (finding, detail, how)
+            self.find_actions[iid] = action
         if self.find_rows:
             empty = 'Select a finding above.'
         elif all(result.get(k) is None for k in ('virus', 'malware', 'hardening')):
@@ -614,7 +637,10 @@ class App:
         else:
             empty = 'Nothing found.'
         self._set_text(self.find_detail, [(empty, None)])
-        self.explain_find_button.configure(state='disabled')
+        for b in (self.run_find_button, self.open_find_button, self.explain_find_button):
+            b.configure(state='disabled')
+        self.run_find_button.configure(text='Run fix')
+        self.open_find_button.configure(text='Open')
         self.ai.show_unknown(result)
 
     def _card(self, key, data, fmt):
@@ -636,7 +662,78 @@ class App:
         chunks.append(('CVEs: %s' % ', '.join(p.get('cves') or []), None))
         self._set_text(self.plan_detail, chunks)
         self.copy_one_button.configure(state='normal' if p.get('command') else 'disabled')
+        self._show_action(actions.plan_action(p), self.run_one_button, self.open_one_button, 'Run in PowerShell')
         self.explain_plan_button.configure(state='normal')
+
+    @staticmethod
+    def _show_action(action, run_button, open_button, run_label):
+        run_button.configure(state='normal' if action['run'] else 'disabled',
+                             text=run_label + (' as admin' if action['run'] and action['admin'] else ''))
+        open_button.configure(state='normal' if action['open'] else 'disabled',
+                              text=action['open'][0] if action['open'] else 'Open')
+
+    def run_action(self, title, action):
+        """Show exactly what will run, then start it in a PowerShell window."""
+        steps = action['run']
+        if len(steps) == 1:
+            lines = [steps[0][1]]
+        else:  # one line each; the window prints every full command before running it
+            lines = ['- %s: %s' % (label, command if len(command) < 70 else command[:67] + '...')
+                     for label, command in steps[:12]]
+        if len(steps) > 12:
+            lines.append('... and %d more' % (len(steps) - 12))
+        where = 'an administrator PowerShell window' if action['admin'] else 'a PowerShell window'
+        text = 'This runs in %s:\n\n%s' % (where, '\n'.join(lines))
+        if action.get('caution'):
+            text += '\n\nNote: %s' % action['caution']
+        text += '\n\nThe window stays open so you can read the result.'
+        if not messagebox.askokcancel('Run: %s' % title, text, icon='warning'):
+            return
+        started, message = actions.run_in_powershell(title, steps, action['admin'])
+        self.status.set('Started in a PowerShell window. When it finishes, press Run check to confirm.'
+                        if started else message)
+
+    def open_action(self, action):
+        label = action['open'][0]
+        started, message = actions.open_target(action['open'])
+        if started:
+            message = 'Opened %s.' % label[len('Open '):] if label.startswith('Open ') else '%s: done.' % label
+        self.status.set(message)
+
+    def _selected_plan(self):
+        sel = self.plan_tree.selection()
+        return self.plan_rows.get(sel[0]) if sel else None
+
+    def run_plan(self):
+        p = self._selected_plan()
+        if p:
+            self.run_action('Update %s' % p['product'], actions.plan_action(p))
+
+    def open_plan(self):
+        p = self._selected_plan()
+        if p and actions.plan_action(p)['open']:
+            self.open_action(actions.plan_action(p))
+
+    def run_all(self):
+        action = actions.run_all_action(getattr(self, 'plan', []))
+        if action['run']:
+            self.run_action('Update %d programs' % len(action['run']), action)
+
+    def _selected_finding(self):
+        sel = self.find_tree.selection()
+        if not sel or sel[0] not in self.find_rows:
+            return None, None
+        return self.find_rows[sel[0]][0], self.find_actions[sel[0]]
+
+    def run_finding(self):
+        title, action = self._selected_finding()
+        if action and action['run']:
+            self.run_action(title, action)
+
+    def open_finding(self):
+        _title, action = self._selected_finding()
+        if action and action['open']:
+            self.open_action(action)
 
     def copy_plan_command(self, _event=None):
         sel = self.plan_tree.selection()
@@ -678,8 +775,17 @@ class App:
                 entry.var = var  # the entry goes blank if its variable is garbage collected
                 button = ttk.Button(self.cmd_list, text='Copy', width=8)
                 button.configure(command=lambda c=p['command'], n=p['product'], b=button: self.copy(c, n, b))
-                button.grid(row=row, column=2, padx=8, pady=3)
-                for w in (name, entry, button):
+                button.grid(row=row, column=2, padx=(8, 0), pady=3)
+                action = actions.plan_action(p)
+                if action['run']:
+                    run = ttk.Button(self.cmd_list, text='Run', width=8,
+                                     command=lambda a=action, n=p['product']: self.run_action('Update %s' % n, a))
+                else:  # Windows itself: its "command" only opens Windows Update
+                    run = ttk.Button(self.cmd_list, text='Open', width=8,
+                                     command=lambda a=action: self.open_action(a))
+                    run.configure(state='normal' if action['open'] else 'disabled')
+                run.grid(row=row, column=3, padx=8, pady=3)
+                for w in (name, entry, button, run):
                     w.bind('<MouseWheel>', self._wheel)
                 row += 1
         if not row:
@@ -694,6 +800,7 @@ class App:
             finding, detail, how = row
             self._set_text(self.find_detail, [(finding + '\n', 'head'), ((detail + '\n\n') if detail else '\n', None),
                                               (how, None)])
+            self._show_action(self.find_actions[sel[0]], self.run_find_button, self.open_find_button, 'Run fix')
             self.explain_find_button.configure(state='normal')
 
     def explain_plan(self):

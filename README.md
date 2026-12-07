@@ -42,8 +42,8 @@ The left side picks what to check: the four parts, whether to start a Defender s
 The right side has five tabs:
 
 - Summary: one card per part, the "do these first" list, and buttons for the HTML report, the fix script (opened in Notepad, never run), the reports folder, and "Copy all updates as one command".
-- Fix plan: programs grouped by how they update (winget, Windows Update, by hand). Select one for its steps, a "Copy command" button and "Explain (AI)". Below that, a Commands list with a Copy button per program, and at the bottom one command that runs every winget update in a row.
-- Other findings: antivirus detections, malware leads and setting changes, each with why it matters, how to change it, and "Explain (AI)".
+- Fix plan: programs grouped by how they update (winget, Windows Update, by hand). Select one for its steps and four buttons: "Copy command", "Run in PowerShell", "Open ..." and "Explain (AI)". Below that, a Commands list with Copy and Run per program, and at the bottom one command that runs every winget update in a row, with "Copy all" and "Run all as admin".
+- Other findings: antivirus detections, malware leads and setting changes, each with why it matters, how to change it, "Run fix", "Open ..." and "Explain (AI)".
 - Progress: the same lines the command line prints.
 - AI help: optional model help, below.
 
@@ -52,6 +52,22 @@ On start the window shows the last report. "Restart as administrator" reopens it
 ### The update commands
 
 Each winget command carries `--silent --accept-package-agreements --accept-source-agreements --disable-interactivity`, so it runs to the end without asking anything. winget upgrades one package per call, so the combined command is the calls joined with `;` inside `powershell -NoProfile -Command "..."`: the same line works pasted into PowerShell or Command Prompt, and one failed package does not stop the rest. Run it from an administrator window to avoid a permission prompt per program. Open programs may be closed while they update. The HTML report has the same commands, each with a Copy button.
+
+### Run and Open buttons
+
+Run never starts anything until you have seen it. It shows the exact command(s) and any caution, then opens a new PowerShell window that prints each command before running it and stays open so you can read the result. Press Run check afterwards to confirm the fix.
+
+| Where | Run | Open |
+|---|---|---|
+| A program with a winget id | its winget update, in a normal window (winget asks for permission per installer if it needs to) | the vendor's site when the steps name one ("from python.org"), else the first CVE on nvd.nist.gov |
+| Windows itself | none | Settings > Windows Update |
+| A program matched by name only | none: check the match first | the first CVE on nvd.nist.gov |
+| Run all as admin | every winget update, in one administrator window (one permission prompt) | |
+| A setting | its PowerShell command(s), in an administrator window, except changes under HKCU, which run as you | the Settings page, Windows Security page or control panel where it is changed by hand |
+| A virus detection | none | Windows Security, Virus & threat protection |
+| A malware lead | none: deciding needs a person | Explorer with the file selected (nothing is opened or run), or Startup apps |
+
+The script goes to PowerShell with `-EncodedCommand`, so no quoting can break it and no file is written (very long scripts fall back to a `.ps1` in `%TEMP%\WinVulCheck`).
 
 ### AI help (optional)
 
@@ -132,7 +148,7 @@ Each run writes four files to `reports\`:
 python -m unittest discover -s tests
 ```
 
-60 tests, no network or Windows state needed. The model client tests talk to a fake server on 127.0.0.1; the DPAPI test runs only on Windows.
+66 tests, no network or Windows state needed. The model client tests talk to a fake server on 127.0.0.1; the DPAPI test runs only on Windows.
 
 ## Layout
 
@@ -145,6 +161,7 @@ wvs/cve_fetcher.py    NVD feeds, SQLite store
 wvs/matcher.py        product map and matching rules
 wvs/versioncmp.py     version comparison, CPE parsing
 wvs/fix_matrix.py     fix matrix, fix plan, fix script
+wvs/actions.py        what the window's Run and Open buttons do
 wvs/virus_scan.py     Defender and ClamAV
 wvs/malware_scan.py   heuristic malware checks
 wvs/hardening.py      setting checks
