@@ -31,9 +31,16 @@ Exit code: 0 nothing urgent, 2 something urgent (a critical or actively exploite
 
 ## The window
 
-Three ways to open it:
+Four ways to open it:
 
-- `WinVulCheck.exe` from the GitHub release: one file, no Python needed. Its CVE database and reports live in `%LOCALAPPDATA%\WinVulCheck` (the first check downloads about 250 MB there).
+- Scoop, from the [AES256Afro bucket](https://github.com/AES256Afro/scoop-bucket). It adds a Start menu shortcut, and `scoop update winvulcheck` picks up later releases:
+
+  ```powershell
+  scoop bucket add aes256afro https://github.com/AES256Afro/scoop-bucket
+  scoop install aes256afro/winvulcheck
+  ```
+
+- `WinVulCheck.exe` from the [GitHub release](https://github.com/AES256Afro/WinVulCheck/releases/latest): one file, no Python needed. Its CVE database and reports live in `%LOCALAPPDATA%\WinVulCheck` (the first check downloads about 250 MB there).
 - Double-click `WinVulCheck.pyw` in this folder, or run `pythonw WinVulCheck.pyw`. Database and reports stay in `data\` and `reports\` here.
 - Build the exe yourself (needs `pip install pyinstaller`): `python -m PyInstaller --noconfirm WinVulCheck.spec`, output in `dist\`.
 
