@@ -1,0 +1,4 @@
+{
+  "sha256": [],
+  "_comment": "Add known-bad SHA-256 hashes here (lowercase hex, one per entry). The scanner checks Downloads and Desktop against this list."
+}
