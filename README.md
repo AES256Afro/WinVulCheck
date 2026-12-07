@@ -180,3 +180,7 @@ wvs/demo_cves.json    sample CVE records for --demo
 data/iocs.json        your own known-bad hashes
 tests/test_wvs.py     tests
 ```
+
+## License
+
+MIT. See [LICENSE](LICENSE).
