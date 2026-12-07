@@ -15,6 +15,8 @@ Which records are looked at for a product comes from PRODUCTS below. Software
 without an entry is tried by name (see guess_keys); those results are kept
 apart as "matched by name" because a name can collide.
 """
+import json
+import os
 import re
 from datetime import datetime, timedelta
 from functools import lru_cache
@@ -271,6 +273,46 @@ _WEB_APP_PUBLISHER = re.compile(r'^(google\\chrome|microsoft\\edge|bravesoftware
 def _version_parts(version):
     nums = re.findall(r'\d+', version or '')
     return {'major': nums[0] if nums else '', 'minor': nums[1] if len(nums) > 1 else '0'}
+
+
+USER_PRODUCTS_FILE = 'user_products.json'
+
+
+def load_user_products(path):
+    """Entries the person approved in the window (data\\user_products.json)."""
+    try:
+        with open(path, 'r', encoding='utf-8') as f:
+            return list(json.load(f).get('products') or [])
+    except (OSError, ValueError, AttributeError):
+        return []
+
+
+def save_user_product(path, entry):
+    """Add or replace (by its match pattern) one approved entry."""
+    products = [p for p in load_user_products(path) if p.get('match') != entry['match']]
+    products.append(entry)
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, 'w', encoding='utf-8') as f:
+        json.dump({'products': products}, f, indent=1)
+
+
+def use_user_products(raw_entries):
+    """Put approved entries after the built-in map (which always wins), in
+    place of any added before. Returns how many were usable."""
+    PRODUCTS[:] = [e for e in PRODUCTS if not e.get('user')]
+    used = 0
+    for raw in raw_entries:
+        try:
+            entry = P(raw['match'], [tuple(n) for n in raw.get('names') or []],
+                      raw.get('winget') or (), raw.get('update') or '', line=int(raw.get('line') or 1))
+        except (KeyError, TypeError, ValueError, re.error):
+            continue
+        if not entry['names'] or any(len(n) != 2 for n in entry['names']):
+            continue
+        entry['user'] = True
+        PRODUCTS.append(entry)
+        used += 1
+    return used
 
 
 def find_entry(item):

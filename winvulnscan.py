@@ -19,7 +19,7 @@ from wvs import __version__, fix_matrix, hardening, report, winutil
 from wvs.cve_fetcher import FIRST_YEAR, CveStore, FeedSync, MemoryStore, load_demo_cves
 from wvs.inventory import DEMO_INVENTORY, InventoryCollector, load_snapshot, os_label, save_snapshot
 from wvs.malware_scan import MalwareScanner
-from wvs.matcher import Matcher
+from wvs.matcher import USER_PRODUCTS_FILE, Matcher, load_user_products, use_user_products
 from wvs.virus_scan import VirusScanner
 from wvs.winutil import c
 
@@ -129,6 +129,11 @@ def run_vulnerabilities(args, inventory, live, notes):
         return None, db
     if args.demo:
         db['records'] = store.count()
+    # The demo stays the same everywhere; real checks add entries approved in the window.
+    used = use_user_products([] if args.demo else
+                             load_user_products(os.path.join(args.data_dir, USER_PRODUCTS_FILE)))
+    if used:
+        say('  using %d product mapping(s) you approved (%s)' % (used, USER_PRODUCTS_FILE))
     matched = Matcher(store).run(inventory)
     store.close()
     real = [f for f in matched['findings'] if f['confidence'] != 'name']

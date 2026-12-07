@@ -243,6 +243,15 @@ class MemoryStore:
                 found[cve['id']] = cve
         return list(found.values())
 
+    def search_keys(self, words, per_word=25):
+        """{key: record count} for product keys that contain any of the words."""
+        found = {}
+        for w in words:
+            hits = sorted(((k, len(v)) for k, v in self.by_key.items() if w in k.replace(':', '')),
+                          key=lambda kv: -kv[1])
+            found.update(hits[:per_word])
+        return found
+
     def count(self):
         return self.total
 
@@ -308,6 +317,15 @@ class CveStore:
                 if n not in found:
                     found[n] = json.loads(zlib.decompress(blob).decode('utf-8'))
         return list(found.values())
+
+    def search_keys(self, words, per_word=25):
+        """{key: record count} for product keys that contain any of the words."""
+        found = {}
+        for w in words:
+            rows = self.db.execute("SELECT key, COUNT(*) FROM idx WHERE REPLACE(key, ':', '') LIKE ? GROUP BY key "
+                                   'ORDER BY COUNT(*) DESC LIMIT ?', ('%' + w + '%', per_word))
+            found.update(rows)
+        return found
 
     def count(self):
         return self.db.execute('SELECT COUNT(*) FROM cves').fetchone()[0]

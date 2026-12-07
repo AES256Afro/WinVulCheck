@@ -2,7 +2,7 @@
 
 Checks one Windows PC for known vulnerabilities, virus detections, signs of malware and weak settings, and writes a report that says what to do about each.
 
-Python 3.8 or newer, standard library only. Nothing to install.
+Python 3.8 or newer, standard library only. Nothing to install. (The optional Claude choice in the window's AI help tab needs `pip install anthropic` when run from source; the exe includes it.)
 
 ## Run it
 
@@ -39,18 +39,54 @@ Three ways to open it:
 
 The left side picks what to check: the four parts, whether to start a Defender scan (none, quick, full or one folder), whether to download CVE updates first, and an optional VirusTotal key. "Run check" scans this PC; "Try it on sample data" runs the demo into `reports\sample`.
 
-The right side has four tabs:
+The right side has five tabs:
 
 - Summary: one card per part, the "do these first" list, and buttons for the HTML report, the fix script (opened in Notepad, never run), the reports folder, and "Copy all updates as one command".
-- Fix plan: programs grouped by how they update (winget, Windows Update, by hand). Select one for its steps and a "Copy command" button. Below that, a Commands list with a Copy button per program, and at the bottom one command that runs every winget update in a row.
-- Other findings: antivirus detections, malware leads and setting changes, each with why it matters and how to change it.
+- Fix plan: programs grouped by how they update (winget, Windows Update, by hand). Select one for its steps, a "Copy command" button and "Explain (AI)". Below that, a Commands list with a Copy button per program, and at the bottom one command that runs every winget update in a row.
+- Other findings: antivirus detections, malware leads and setting changes, each with why it matters, how to change it, and "Explain (AI)".
 - Progress: the same lines the command line prints.
+- AI help: optional model help, below.
 
 On start the window shows the last report. "Restart as administrator" reopens it elevated so Defender exclusions and WMI subscriptions can be read. The window writes the same four files as the command line.
 
 ### The update commands
 
 Each winget command carries `--silent --accept-package-agreements --accept-source-agreements --disable-interactivity`, so it runs to the end without asking anything. winget upgrades one package per call, so the combined command is the calls joined with `;` inside `powershell -NoProfile -Command "..."`: the same line works pasted into PowerShell or Command Prompt, and one failed package does not stop the rest. Run it from an administrator window to avoid a permission prompt per program. Open programs may be closed while they update. The HTML report has the same commands, each with a Copy button.
+
+### AI help (optional)
+
+Every check above runs without a model. The AI help tab adds two jobs a model can help with, and checks what it says before using it.
+
+**Mapping a program the product map does not know.** The tab lists the installed programs that are outside the product map (orange ones already match CVE records by name only). Select one and press "Suggest mapping":
+
+1. The window searches the local CVE database for product names that share a word with the program (about 0.2 seconds).
+2. The model gets only those names and picks the ones that are this exact program, plus a winget id if it knows one.
+3. A name the model was not offered is dropped. The winget id is kept only if `winget show --id <id> --exact` finds it.
+4. Nothing is saved until you press "Save mapping".
+
+Saved mappings go to `data\user_products.json`, and every later check uses them, from the window and from the command line. The program is then compared by version like a built-in product and gets an update command. When the built-in map and a saved mapping both match a program, the built-in one wins. "Open saved mappings" opens the file in Notepad to review or delete entries.
+
+**Explain.** "Explain (AI)" on the Fix plan and Other findings tabs sends the facts of the selected row and asks for a plain-language explanation, which opens in its own window. For a program, the facts are its versions, CVE ids, severities, the first 300 characters of each CVE description, and the suggested fix.
+
+Providers:
+
+| Choice | Talks to | Key |
+|---|---|---|
+| Local model | LM Studio (`http://127.0.0.1:1234`) or Ollama (`http://127.0.0.1:11434`). "Find local servers" looks for both. | none |
+| OpenAI-style API | Any server with OpenAI's `/v1/chat/completions`: OpenAI, OpenRouter, Groq, a model server on your network. | required |
+| Claude API | Anthropic's API through the `anthropic` package. Default model `claude-opus-5-5`; "Load models" lists the rest. | pasted in the tab, or `ANTHROPIC_API_KEY`, or a profile from `ant auth login` |
+
+What leaves the PC:
+
+- With a local model, nothing.
+- With a hosted API, only the program's name, version and publisher and the candidate CVE names (mapping), or the row's facts (Explain). Your user folder path and the computer name are replaced before sending.
+- The inventory, the reports and file contents are never sent.
+
+A pasted key is stored only when "Remember" is ticked. It goes in `data\ai_settings.json`, encrypted with Windows DPAPI, so only the same Windows user on the same PC can read it back.
+
+Claude requests to Opus 5.5 and the other models that support it ask for the server-side fallback: if the model declines (security text sometimes trips a safety filter), the API retries on a fallback model within the same call.
+
+Local answers are streamed, and the status bar counts tokens while the model reasons. Models that reason before answering (Qwen 3, DeepSeek R1) can take one to several minutes per question on a desktop GPU; their reasoning is left out of the answer.
 
 ## What you get
 
@@ -70,7 +106,7 @@ Each run writes four files to `reports\`:
 - Records reviewed by NVD are evaluated the way NVD defines them, including "application X on operating system Y".
 - Records NVD has not reviewed yet (60% of 2026) are evaluated on the vendor's own ranges. Mozilla, Chrome, Node.js, Git and Microsoft each write those differently; the rules are in `affected_status()`.
 - Windows itself is matched by release and full build number.
-- Programs outside the product map are matched by name and publisher. Those results are listed apart as "possible matches" and are not counted, because a name can collide.
+- Programs outside the product map are matched by name and publisher. Those results are listed apart as "possible matches" and are not counted, because a name can collide. A mapping approved in the AI help tab (`data\user_products.json`) adds such a program to the map.
 
 **Fix matrix** (`wvs/fix_matrix.py`). One row per CVE with severity, CVSS, the vulnerable range, the fixed version and the action. Exploited CVEs (CISA KEV) come first. The fix plan groups the same data per product, since one update usually closes many CVEs.
 
@@ -96,7 +132,7 @@ Each run writes four files to `reports\`:
 python -m unittest discover -s tests
 ```
 
-46 tests, no network or Windows state needed.
+60 tests, no network or Windows state needed. The model client tests talk to a fake server on 127.0.0.1; the DPAPI test runs only on Windows.
 
 ## Layout
 
@@ -114,6 +150,8 @@ wvs/malware_scan.py   heuristic malware checks
 wvs/hardening.py      setting checks
 wvs/report.py         HTML, JSON, CSV
 wvs/gui.py            desktop window
+wvs/gui_ai.py         the window's AI help tab and Explain pop-up
+wvs/ai.py             model clients, mapping suggestions, key storage
 wvs/demo_cves.json    sample CVE records for --demo
 data/iocs.json        your own known-bad hashes
 tests/test_wvs.py     tests

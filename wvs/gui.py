@@ -21,7 +21,8 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from tkinter import font as tkfont
 
-from . import __version__, fix_matrix, report, winutil
+from . import __version__, ai, fix_matrix, report, winutil
+from .gui_ai import AiPanel
 
 HERE = winutil.app_home()
 REPORTS = os.path.join(HERE, 'reports')
@@ -183,6 +184,7 @@ class App:
         self._build_plan()
         self._build_findings()
         self._build_log()
+        self.ai = AiPanel(self, DATA, FONT)
 
         bottom = ttk.Frame(self.root, padding=(16, 0, 16, 10))
         bottom.pack(fill='x')
@@ -341,9 +343,14 @@ class App:
                                    background='#f6f7f9', borderwidth=0)
         self.plan_detail.pack(side='left', fill='x', expand=True)
         self.plan_detail.configure(state='disabled')
-        self.copy_one_button = ttk.Button(detail, text='Copy command', width=14, state='disabled',
+        side = ttk.Frame(detail)
+        side.pack(side='left', padx=(8, 0), anchor='n')
+        self.copy_one_button = ttk.Button(side, text='Copy command', width=14, state='disabled',
                                           command=self.copy_plan_command)
-        self.copy_one_button.pack(side='left', padx=(8, 0), anchor='n')
+        self.copy_one_button.pack(fill='x')
+        self.explain_plan_button = ttk.Button(side, text='Explain (AI)', width=14, state='disabled',
+                                              command=self.explain_plan)
+        self.explain_plan_button.pack(fill='x', pady=(6, 0))
         self.plan_tree.bind('<<TreeviewSelect>>', self.plan_selected)
         self.plan_tree.bind('<Double-1>', self.copy_plan_command)
         self.plan_rows = {}
@@ -391,6 +398,9 @@ class App:
         self.find_detail.pack(fill='x', pady=(8, 0))
         self.find_detail.tag_configure('head', font=('Segoe UI Semibold', 10))
         self.find_detail.configure(state='disabled')
+        self.explain_find_button = ttk.Button(tab, text='Explain (AI)', state='disabled',
+                                              command=self.explain_finding)
+        self.explain_find_button.pack(anchor='w', pady=(6, 0))
         self.find_tree.bind('<<TreeviewSelect>>', self.finding_selected)
         self.find_rows = {}
 
@@ -574,6 +584,7 @@ class App:
         self._set_text(self.plan_detail, [('Select a program above.' if self.plan_rows
                                            else 'No known vulnerabilities in the installed versions.', None)])
         self.copy_one_button.configure(state='disabled')
+        self.explain_plan_button.configure(state='disabled')
         self._fill_commands(groups)
 
         self.all_command = fix_matrix.combined_command(plan)
@@ -603,6 +614,8 @@ class App:
         else:
             empty = 'Nothing found.'
         self._set_text(self.find_detail, [(empty, None)])
+        self.explain_find_button.configure(state='disabled')
+        self.ai.show_unknown(result)
 
     def _card(self, key, data, fmt):
         big, small = self.cards[key]
@@ -623,6 +636,7 @@ class App:
         chunks.append(('CVEs: %s' % ', '.join(p.get('cves') or []), None))
         self._set_text(self.plan_detail, chunks)
         self.copy_one_button.configure(state='normal' if p.get('command') else 'disabled')
+        self.explain_plan_button.configure(state='normal')
 
     def copy_plan_command(self, _event=None):
         sel = self.plan_tree.selection()
@@ -680,6 +694,21 @@ class App:
             finding, detail, how = row
             self._set_text(self.find_detail, [(finding + '\n', 'head'), ((detail + '\n\n') if detail else '\n', None),
                                               (how, None)])
+            self.explain_find_button.configure(state='normal')
+
+    def explain_plan(self):
+        sel = self.plan_tree.selection()
+        p = self.plan_rows.get(sel[0]) if sel else None
+        if p:
+            vuln = (self.result or {}).get('vulnerabilities') or {}
+            findings = (vuln.get('findings') or []) + (vuln.get('name_matches') or [])
+            self.ai.explain(p['product'], ai.explain_plan_prompt(p, findings))
+
+    def explain_finding(self):
+        sel = self.find_tree.selection()
+        row = self.find_rows.get(sel[0]) if sel else None
+        if row:
+            self.ai.explain(row[0], ai.explain_finding_prompt(*row))
 
     # ---------------------------------------------------------------- window --
     def restart_elevated(self):
@@ -701,6 +730,7 @@ class App:
                 'WinVulCheck', 'A check is still running. Close anyway? A Defender scan already '
                                'started keeps running in the background.'):
             return
+        self.ai.save_settings()
         self.root.destroy()
 
 

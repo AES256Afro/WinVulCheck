@@ -6,3 +6,5 @@ data/feeds/
 draft-qwen-*.zip
 build/
 dist/
+data/ai_settings.json
+data/user_products.json
