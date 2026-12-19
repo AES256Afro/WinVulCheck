@@ -109,7 +109,8 @@ def malware_action(finding):
         return _action(open=('Show in Explorer', 'explorer.exe', '/select,"%s"' % path))
     if finding.get('category') == 'Autorun':
         return _action(open=('Open Startup apps', 'ms-settings:startupapps', ''))
-    if finding.get('category') == 'Defense evasion':
+    # The window reopens the last report, which may predate the US spelling.
+    if finding.get('category') in ('Defense evasion', 'Defence evasion'):
         return _action(open=WINDOWS_SECURITY)
     return _action()
 
