@@ -109,7 +109,7 @@ def malware_action(finding):
         return _action(open=('Show in Explorer', 'explorer.exe', '/select,"%s"' % path))
     if finding.get('category') == 'Autorun':
         return _action(open=('Open Startup apps', 'ms-settings:startupapps', ''))
-    if finding.get('category') == 'Defence evasion':
+    if finding.get('category') == 'Defense evasion':
         return _action(open=WINDOWS_SECURITY)
     return _action()
 
@@ -138,7 +138,7 @@ def powershell_script(title, steps):
 def _shell_execute(verb, file, params):
     rc = ctypes.windll.shell32.ShellExecuteW(None, verb, file, params or None, None, 1)
     if rc == 5:  # SE_ERR_ACCESSDENIED: the UAC prompt was declined
-        return False, 'Cancelled at the administrator prompt.'
+        return False, 'Canceled at the administrator prompt.'
     if rc <= 32:  # ShellExecute returns a value above 32 on success
         return False, 'Windows could not start it (error %d).' % rc
     return True, ''
