@@ -137,7 +137,7 @@ Each run writes four files to `reports\`:
 
 **Malware scan** (`wvs/malware_scan.py`). Looks for traces instead of signatures: processes posing as system binaries, unsigned programs running from Temp, Run keys, Startup folders, scheduled tasks, services, Winlogon and debugger hijacks, WMI subscriptions, hosts-file redirects, proxies, Defender policies and exclusions, ransom notes, mass-renamed documents, and disguised files in Downloads, Desktop, Temp and Public. Put known-bad SHA-256 hashes in `data\iocs.json` to have them looked for.
 
-**Suggested system changes** (`wvs/hardening.py`). About 35 checks (antivirus, firewall, Remote Desktop, SMBv1, UAC, accounts, password policy, Windows Update, end of servicing, disk encryption, Secure Boot and more), each with the reason, the clicks and the command.
+**Suggested system changes** (`wvs/hardening.py`). 36 checks (antivirus, firewall, Remote Desktop, SMBv1, UAC, accounts, password policy, Windows Update, end of servicing, disk encryption, Secure Boot and more), each with the reason, the clicks and the command.
 
 ## Limits
 

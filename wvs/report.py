@@ -264,7 +264,7 @@ def _virus(virus):
         def yn(v):
             return '<span class="%s">%s</span>' % ('pass' if v else 'fail', 'on' if v else 'off')
         out.append('<div class="box"><p><b>Microsoft Defender</b>: antivirus %s, real-time protection %s, '
-                   'behaviour monitoring %s, download scanning %s, tamper protection %s.</p>'
+                   'behavior monitoring %s, download scanning %s, tamper protection %s.</p>'
                    '<p class="dim">Definitions %s, updated %s. Engine %s. Last quick scan: %s. '
                    'Last full scan: %s.</p></div>' % (
                        yn(d['enabled']), yn(d['realtime']), yn(d['behavior_monitor']),
